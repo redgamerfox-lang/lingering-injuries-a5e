@@ -1,0 +1,283 @@
+[
+  {
+    "name": "Abi-Dalzim's Horrid Wilting",
+    "severity": 1,
+    "damageType": "necrotic",
+    "effect": "As long as a creature has this Injury, it must make a saving throw against Fatigue every 24 hours. This is in addition to any saving throws it already must make against Fatigue.",
+    "changes": []
+  },
+  {
+    "name": "Arm (Grappler)",
+    "severity": 1,
+    "damageType": "bludgeoning",
+    "effect": "The creature has disadvantage on Strength checks and saving throws and on attack rolls using Two-handed weapons or two-weapon fighting. A creature can gain as many Injuries with this effect as it has arms. If it does so, all its weapon attacks have disadvantage and deal half damage.",
+    "changes": []
+  },
+  {
+    "name": "Arms of Hadar",
+    "severity": 1,
+    "damageType": "necrotic",
+    "effect": "As long as a creature that is not a construct or undead has this Injury, it has vulnerability to cold damage. A lesser restoration spell or similar magic that is cast on the target can be used to end this effect early, but does not remove the Injury.",
+    "changes": []
+  },
+  {
+    "name": "Blight",
+    "severity": 1,
+    "damageType": "necrotic",
+    "effect": "As long as the creature has this Injury, it has disadvantage on saving throws against Fatigue.",
+    "changes": []
+  },
+  {
+    "name": "Bludgeoning Injury (Crusher)",
+    "severity": 1,
+    "damageType": "bludgeoning",
+    "abilityPenalty": true,
+    "effect": "As long as a creature that is not a construct, ooze, plant or undead has this Injury, it suffers a penalty to Wisdom ability checks, Wisdom saving throws and Wisdom-based attack and damage rolls equal to half of this Injury’s Severity (maximum penalty of -5, minimum of -1). Additionally, whenever the creature takes damage while it has less than half its maximum number of hit points, it must succeed on a Constitution saving throw (DC = this Injury’s severity plus half the amount of damage it takes) or be stunned until the beginning of its next turn..",
+    "changes": [
+      { "key": "system.bonuses.ability", "mode": 2, "value": "-min(max(floor(@severity/2), 1), 5)" }
+    ]
+  },
+  {
+    "name": "Chill Touch",
+    "severity": 1,
+    "damageType": "necrotic",
+    "effect": "As long as the creature has this Injury, whenever it regains hit points by any means other than completing a long rest, it only regains half the amount of hit points it normally would.",
+    "changes": []
+  },
+  {
+    "name": "Circle of Death",
+    "severity": 1,
+    "damageType": "necrotic",
+    "effect": "As long as a creature has this injury, it has disadvantage on Death saving throws.",
+    "changes": []
+  },
+  {
+    "name": "Cold Injury (Primordial Caster)",
+    "severity": 1,
+    "damageType": "cold",
+    "effect": "The creature's speed (in feet) is reduced by an amount equal to twice this Injury's Severity, rounded down to the nearest multiple of 5 (minimum of -5).",
+    "changes": [
+      { "key": "system.attributes.movement.walk.distance", "mode": 2, "value": "-max(floor(2 * @severity / 5) * 5, 5)" }
+    ]
+  },
+  {
+    "name": "Destructive Wave",
+    "severity": 1,
+    "damageType": "necrotic",
+    "effect": "As long as a creature has this Injury, it must use all of its movement to stand up from being prone.",
+    "changes": []
+  },
+  {
+    "name": "Enervation",
+    "severity": 1,
+    "damageType": "necrotic",
+    "effect": "As long as a creature has this Injury, its hit point maximum is reduced by this Injury's Severity.",
+    "changes": [
+      { "key": "system.attributes.hp.bonus", "mode": 2, "value": "-@severity" }
+    ]
+  },
+  {
+    "name": "Finger of Death",
+    "severity": 10,
+    "damageType": "necrotic",
+    "effect": "If a humanoid with this Injury dies before it is removed, its corpse can't be prevented from becoming undead and no part of its body that remained intact upon gaining the Injury can be used in any spell that would restore it to life.",
+    "changes": []
+  },
+  {
+    "name": "Fire Injury (Primordial Caster)",
+    "severity": 1,
+    "damageType": "fire",
+    "abilityPenalty": true,
+    "effect": "The creature suffers a penalty to Dexterity ability checks, Dexterity saving throws and Dexterity-based attack and damage rolls equal to half of this Injury’s Severity (maximum penalty of -5, minimum of -1). Additionally, if the creature is subject to any effect that causes disease, it contracts the disease even if it succeeds on any saving throw against the associated effect. It also can’t be cured of disease until this Injury is removed.",
+    "changes": [
+      { "key": "system.bonuses.ability", "mode": 2, "value": "-min(max(floor(@severity/2), 1), 5)" }
+    ]
+  },
+  {
+    "name": "Force Injury (Telekinetic)",
+    "severity": 1,
+    "damageType": "force",
+    "abilityPenalty": true,
+    "effect": "As long as a creature that is not a construct or plant has this Injury, it suffers a penalty to Intelligence ability checks, Intelligence saving throws and Intelligence-based attack rolls equal to half of this Injury’s Severity (maximum penalty of -5, minimum of -1) and it has disadvantage on Constitution saving throws it makes to maintain concentration.",
+    "changes": [
+      { "key": "system.bonuses.ability", "mode": 2, "value": "-min(max(floor(@severity/2), 1), 5)" }
+    ]
+  },
+  {
+    "name": "Harm",
+    "severity": 1,
+    "damageType": "necrotic",
+    "effect": "As long as the creature has this Injury, its hit point maximum is reduced by the amount of necrotic damage it took when it gained the Injury to a minimum of 1. A greater restoration spell cast on the creature can end this effect, but does not remove the Injury.",
+    "changes": []
+  },
+  {
+    "name": "Head (Grappler)",
+    "severity": 1,
+    "damageType": "bludgeoning",
+    "effect": "The creature has disadvantage on saving throws against being stunned as well as Insight, Investigation, Perception and Survival checks. A creature can gain as many Injuries with this effect as it has heads, and if it has more than one, it is only affected by this Injury if it does so.",
+    "changes": []
+  },
+  {
+    "name": "Inflict Wounds",
+    "severity": 1,
+    "damageType": "necrotic",
+    "effect": "As long as the creature has this Injury, it can't reduce the Severities of any of its Injuries unless that reduction comes from a potion of healing or a spell cast using a slot of higher level than you used to cast this spell. A lesser restoration spell or similar magic that is cast using a spell slot of equal or higher level than you used to cast this spell can be used to remove this effect, but it does not remove the Injury.",
+    "changes": []
+  },
+  {
+    "name": "Leg (Grappler)",
+    "severity": 1,
+    "damageType": "bludgeoning",
+    "effect": "The creature loses the use of one of its legs and its walking speed is halved. A creature can gain as many Injuries with this effect as it has legs. If it does so, it is prone and can't stand up.",
+    "changes": [
+      { "key": "system.attributes.movement.walk.distance", "mode": 1, "value": "0.5" }
+    ]
+  },
+  {
+    "name": "Lightning Injury (Primordial Caster)",
+    "severity": 1,
+    "damageType": "lightning",
+    "abilityPenalty": true,
+    "effect": "The creature suffers a penalty to Strength ability checks, Strength saving throws and Strength-based attack and damage rolls equal to half of this Injury’s Severity (maximum penalty of -5, minimum of -1). Additionally, the creature has disadvantage on saving throws made against contracting diseases.",
+    "changes": [
+      { "key": "system.bonuses.ability", "mode": 2, "value": "-min(max(floor(@severity/2), 1), 5)" }
+    ]
+  },
+  {
+    "name": "Negative Energy Flood",
+    "severity": 1,
+    "damageType": "necrotic",
+    "effect": "If the creature dies before this Injury is removed, the creature can't be prevented from becoming undead for a number of days equal to twice the caster's spellcasting ability modifier (minimum of 1 day).",
+    "changes": []
+  },
+  {
+    "name": "Neck (Grappler)",
+    "severity": 1,
+    "damageType": "bludgeoning",
+    "effect": "The creature loses the benefits of having one of its heads. A creature can gain as many Injuries with this effect as it has heads. If it does so, it is prone and paralyzed and if the Severity of one of those Injuries is not reduced by at least 1 within 24 hours of gaining its last Injury with this effect, the creature dies.",
+    "changes": []
+  },
+  {
+    "name": "Nose/Jaw (Grappler)",
+    "severity": 1,
+    "damageType": "bludgeoning",
+    "effect": "A creature can gain as many Injuries with this effect as it has heads, and if it does so, the creature can speak only falteringly and can't perform the verbal components of spells.",
+    "changes": []
+  },
+  {
+    "name": "Poison Injury (Poisoner)",
+    "severity": 1,
+    "damageType": "poison",
+    "effect": "As long as an affected creature that is not a construct or undead has this Injury, it is poisoned. A lesser restoration spell suppresses this poison for a number of hours equal to the level of the spell slot used to cast it, a protection from poison spell suppresses it until the spell ends, and any spell cast with a spell slot of 5th level or higher that ends a poison effect suppresses it for a number of days equal to the level of the spell slot used to cast it.",
+    "changes": [],
+    "statuses": ["poisoned"]
+  },
+  {
+    "name": "Power Word Kill",
+    "severity": 1,
+    "damageType": "necrotic",
+    "effect": "Only magic can reduce the Severity of this Injury.",
+    "changes": []
+  },
+  {
+    "name": "Psychic Injury (Telepathic)",
+    "severity": 1,
+    "damageType": "psychic",
+    "abilityPenalty": true,
+    "effect": "As long as a creature has this Injury, it suffers a penalty to Charisma ability checks, Charisma saving throws and Charisma-based attack and damage rolls equal to half this Injury’s Severity (maximum penalty of -5, minimum of -1). Additionally, if the creature is a spellcaster, it reduces its Spell Save DC by an amount equal to half this Injury’s Severity.",
+    "changes": [
+      { "key": "system.bonuses.ability", "mode": 2, "value": "-min(max(floor(@severity/2), 1), 5)" },
+      { "key": "system.bonuses.spellDC", "mode": 2, "value": "-min(max(floor(@severity/2), 1), 5)" }
+    ]
+  },
+  {
+    "name": "Ribs (Grappler)",
+    "severity": 1,
+    "damageType": "bludgeoning",
+    "effect": "The creature can't hold its breath for more than one round and it has disadvantage on saving throws against gaseous effects, such as the stinking cloud spell.",
+    "changes": []
+  },
+  {
+    "name": "Sapping Sting",
+    "severity": 1,
+    "damageType": "necrotic",
+    "effect": "If the target is not a construct or undead and it fails its saving throw either automatically or by 5 or more, it gains an Injury with a Severity equal to your proficiency bonus. As long as the creature has this Injury, it must use all of its movement when standing up from being prone.",
+    "changes": []
+  },
+  {
+    "name": "Shadow of Moil",
+    "severity": 1,
+    "damageType": "necrotic",
+    "effect": "As long as a creature has this Injury, its eyes become darkened by shadow; it gains no benefit from having darkvision, it suffers no penalty from having sunlight sensitivity, it cannot see in dim light and it sees all bright light except sunlight as if it were dim light.",
+    "changes": []
+  },
+  {
+    "name": "Skull (Grappler)",
+    "severity": 20,
+    "damageType": "bludgeoning",
+    "effect": "The Severity of this Injury becomes 20 if it is not already higher and the creature loses the benefits of having one of its heads. A creature can gain as many Injuries with this effect as it has heads. If the creature has a number of Injuries with this effect equal to the number of heads it has, it is unconscious, and if it has that number of Injuries with this effect for 8 hours, it dies.",
+    "changes": []
+  },
+  {
+    "name": "Slashing Injury (Slasher)",
+    "severity": 1,
+    "damageType": "slashing",
+    "effect": "As long as a creature that is not a construct or undead has this Injury, it has disadvantage on saving throws against effects that cause disease. Additionally, it must make a Constitution saving throw against exhaustion (DC = the number of times it has taken the Dash or Attack action since gaining the Injury plus 5 × the number of hours since gaining the Injury) at the end of every hour until this Injury's Severity is reduced by at least 1 or it completes a short or long rest.",
+    "changes": []
+  },
+  {
+    "name": "Spine (Grappler)",
+    "severity": 1,
+    "damageType": "bludgeoning",
+    "effect": "The creature is stunned, but it can still move and speak. Additionally, its walking speed becomes 5 if it is not already lower and it can't benefit from any bonuses to its speed. If this Injury is not removed within 3 days of gaining it, the creature becomes paralyzed until it is removed.",
+    "changes": [
+      { "key": "system.attributes.movement.walk.distance", "mode": 3, "value": "5" }
+    ],
+    "statuses": ["stunned"]
+  },
+  {
+    "name": "Spirit Guardians (Necrotic)",
+    "severity": 1,
+    "damageType": "necrotic",
+    "effect": "As long as a creature has this Injury, it has disadvantage on saving throws it makes against being frightened. A remove curse spell or similar magic cast on the creature can be used to end this effect, but does not remove the Injury.",
+    "changes": []
+  },
+  {
+    "name": "Spirit Shroud",
+    "severity": 1,
+    "damageType": "necrotic",
+    "effect": "As long as a creature that is not undead has this Injury, it has disadvantage on saving throws against a ghost's Possession and other similar abilities, and it does not become immune to such abilities when they end nor does it become immune by succeeding on saving throws against them. A remove curse spell or similar magic cast on the creature can be used to end this effect, but does not remove the Injury.",
+    "changes": []
+  },
+  {
+    "name": "Thunder Injury (Primordial Caster)",
+    "severity": 1,
+    "damageType": "thunder",
+    "effect": "The creature is deafened until this Injury is removed.",
+    "changes": [],
+    "statuses": ["deafened"]
+  },
+  {
+    "name": "Toll the Dead",
+    "severity": 1,
+    "damageType": "necrotic",
+    "effect": "All efforts to reduce the Severity of any of the creature's Injuries are wasted for a number of hours equal to half the caster's spellcasting ability rounded up (minimum of 1 hour). A lesser restoration spell or similar magic that is cast on the target can be used to end this effect early.",
+    "changes": []
+  },
+  {
+    "name": "Wrist (Grappler)",
+    "severity": 1,
+    "damageType": "bludgeoning",
+    "effect": "The creature loses the use of one of its hands and it can't perform the somatic components for spells of 1st level or higher. A creature can gain as many Injuries with this effect as it has hands. If it does so, it can't perform the somatic components for cantrips.",
+    "changes": []
+  },
+  {
+    "name": "Vampiric Touch",
+    "severity": 1,
+    "damageType": "necrotic",
+    "effect": "As long as the creature has this Injury, its hit point maximum is reduced by half of this Injury's Severity.",
+    "changes": [
+      { "key": "system.attributes.hp.bonus", "mode": 2, "value": "-floor(@severity/2)" }
+    ]
+  }
+]

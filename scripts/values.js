@@ -10,10 +10,12 @@ export function getDerivedThreshold(actor) {
   const con = actor.system.abilities?.con?.value ?? 10;
   const hardy = actor.getFlag(MODULE_ID, "hardyThreshold") === true;
   const construct = actor.getFlag(MODULE_ID, "construct") === true;
-  const rank =
-    actor.type === "npc"
-      ? (actor.system.details?.cr ?? 0)
-      : (actor.system.details?.level ?? 0);
+  // details.level can lag behind the class items, so take whichever is higher
+  const classLevels = (actor.items ?? [])
+    .filter(item => item.type === "class")
+    .reduce((sum, item) => sum + (Number(item.system.classLevels) || 0), 0);
+  const level = Math.max(Number(actor.system.details?.level) || 0, classLevels);
+  const rank = actor.type === "npc" ? (actor.system.details?.cr ?? 0) : level;
   const fatigue = actor.system.attributes?.fatigue ?? 0;
   const contribution = hardy ? Math.floor(rank) : Math.floor(rank / 2);
   const base = Math.max(con + contribution - fatigue, 1);

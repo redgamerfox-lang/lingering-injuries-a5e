@@ -1,0 +1,39 @@
+{
+  "id": "lingering-injuries-a5e",
+  "title": "Lingering Injuries A5e",
+  "description": "Tracks homebrew lingering injuries on character and NPC sheets, with severity values and toggleable effects.",
+  "version": "0.1.0",
+  "compatibility": {
+    "minimum": "13",
+    "verified": "13.351"
+  },
+  "authors": [
+    {
+      "name": "R. Foxblood"
+    }
+  ],
+  "esmodules": [
+    "scripts/main.js"
+  ],
+  "styles": [
+    "styles/injuries.css"
+  ],
+  "languages": [
+    {
+      "lang": "en",
+      "name": "English",
+      "path": "lang/en.json"
+    }
+  ],
+  "relationships": {
+    "systems": [
+      {
+        "id": "a5e",
+        "type": "system",
+        "compatibility": {
+          "minimum": "1.1.14"
+        }
+      }
+    ]
+  }
+}

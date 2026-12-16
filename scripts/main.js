@@ -753,11 +753,11 @@ async function promptInjuryDialog(actor, existing = null, defaultType = null, pr
   const content = `
     <div class="form-group">
       <label>${game.i18n.localize("LINGERING_INJURIES_A5E.FieldName")}</label>
-      <input type="text" <input type="text" name="name" value="${esc(existing?.name ?? preset?.name ?? "")}" autofocus> autofocus>
+      <input type="text" <input type="text" name="name" value="${esc(existing?.name ?? preset?.name ?? "")}" autofocus>
     </div>
     <div class="form-group">
       <label>${game.i18n.localize("LINGERING_INJURIES_A5E.FieldSeverity")}</label>
-      <input type="number" name="severity" <input type="number" name="severity" value="${existing?.severity ?? preset?.severity ?? 1}" min="1" step="1"> min="1" step="1">
+      <input type="number" name="severity" <input type="number" name="severity" value="${existing?.severity ?? preset?.severity ?? 1}" min="1" step="1">
     </div>
     <div class="form-group">
       <label>${game.i18n.localize("LINGERING_INJURIES_A5E.FieldEffect")}</label>
@@ -766,7 +766,7 @@ async function promptInjuryDialog(actor, existing = null, defaultType = null, pr
     ${ability ? `
     <div class="form-group">
       <label class="li-ability-toggle">
-        <input type="checkbox" name="abilityPenalty" ${(existing?.abilityPenalty ?? preset?.abilityPenalty) ? "checked" : ""}> ${existing?.abilityPenalty ? "checked" : ""}>
+        <input type="checkbox" name="abilityPenalty" ${(existing?.abilityPenalty ?? preset?.abilityPenalty) ? "checked" : ""}>
         ${game.i18n.format("LINGERING_INJURIES_A5E.PenalizeAll", {
           ability: game.i18n.localize(CONFIG.A5E.abilities[ability])
         })}

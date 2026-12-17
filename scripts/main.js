@@ -436,7 +436,6 @@ async function addInjury(actor, { name, severity, damageType = "bludgeoning", ef
     statuses,
     active: true,
     abilityPenalty: false,
-    definitionId: null
   };
   injuries.push(injury);
   await commit(actor, injuries);
@@ -697,12 +696,12 @@ function buildRow(actor, injury, editable, suppressed) {
   return row;
 }
 
-function attachSuggest(input, row) {
+function attachSuggest(input) {
   const panel = document.createElement("div");
   panel.className = "li-suggest";
   const show = on => panel.style.setProperty("display", on ? "block" : "none", "important");
   show(false);
-  document.body.append(panel);;
+  document.body.append(panel);
 
   const fill = () => {
     const query = input.value.trim().toLowerCase();
@@ -753,11 +752,11 @@ async function promptInjuryDialog(actor, existing = null, defaultType = null, pr
   const content = `
     <div class="form-group">
       <label>${game.i18n.localize("LINGERING_INJURIES_A5E.FieldName")}</label>
-      <input type="text" <input type="text" name="name" value="${esc(existing?.name ?? preset?.name ?? "")}" autofocus>
+      <input type="text" name="name" value="${esc(existing?.name ?? preset?.name ?? "")}" autofocus>
     </div>
     <div class="form-group">
       <label>${game.i18n.localize("LINGERING_INJURIES_A5E.FieldSeverity")}</label>
-      <input type="number" name="severity" <input type="number" name="severity" value="${existing?.severity ?? preset?.severity ?? 1}" min="1" step="1">
+      <input type="number" name="severity" value="${existing?.severity ?? preset?.severity ?? 1}" min="1" step="1">
     </div>
     <div class="form-group">
       <label>${game.i18n.localize("LINGERING_INJURIES_A5E.FieldEffect")}</label>
@@ -836,8 +835,11 @@ async function promptInjuryDialog(actor, existing = null, defaultType = null, pr
 
   await dialog.render({ force: true });
 
+  const panels = new Set();
+
   const originalClose = dialog.close.bind(dialog);
   dialog.close = (...args) => {
+    for (const panel of panels) panel.remove();
     settle(null);
     return originalClose(...args);
   };
@@ -853,7 +855,8 @@ async function promptInjuryDialog(actor, existing = null, defaultType = null, pr
     key.type = "text";
     key.placeholder = "system.attributes.ac.value";
     key.value = change.key ?? "";
-    const panel = attachSuggest(key, row);
+    const panel = attachSuggest(key);
+    panels.add(panel);
 
     const mode = document.createElement("select");
     mode.name = "mode";
@@ -877,9 +880,9 @@ async function promptInjuryDialog(actor, existing = null, defaultType = null, pr
     remove.className = "li-injuries__btn li-change__remove";
     remove.textContent = "✕";
     remove.addEventListener("click", () => {
-    panel.remove();
-    row.remove();
-  });
+      panel.remove();
+      row.remove();
+    });
 
     row.append(key, mode, value, remove);
     list.append(row);
@@ -1164,6 +1167,12 @@ async function openInjuriesWindow(actor) {
 
   injuriesWindows.set(actor.id, dialog);
 
+  const originalClose = dialog.close.bind(dialog);
+  dialog.close = (...args) => {
+    injuriesWindows.delete(actor.id);
+    return originalClose(...args);
+  };
+
   const container = dialog.element.querySelector(".li-window");
 
   const headerEl = dialog.element.querySelector(".window-header");
@@ -1231,7 +1240,7 @@ function buildBar(actor) {
   bar.className = `${BAR_CLASS} ${BAR_CLASS}--${band}`;
   bar.tabIndex = 0;
   bar.setAttribute("role", "button");
-  bar.title = buildBarTooltip();
+  bar.title = game.i18n.localize("LINGERING_INJURIES_A5E.OpenPanel");
 
   const label = document.createElement("span");
   label.className = "li-bar__label";
@@ -1348,11 +1357,6 @@ function buildBar(actor) {
   return wrap;
 }
 
-/** Hover text for the whole bar. */
-function buildBarTooltip() {
-  return game.i18n.localize("LINGERING_INJURIES_A5E.OpenPanel");
-}
-
 /* A compendium preset dropped on the sheet opens the add dialog prefilled. */
 const handlePresetDrop = async (actor, event) => {
   let data;
@@ -1432,9 +1436,8 @@ const refreshFinessePreview = app => {
   preview.textContent = parts.join(" ");
 };
 
-Hooks.on("renderActorSheet", onRenderSheet);
 Hooks.on("renderActorSheetV2", onRenderSheet);
-Hooks.on("a5e.restCompleted", async (manager, data) => {
+Hooks.on("a5e.restCompleted", async (_manager, data) => {
   const restType = data?.restType;
   if (restType !== "short" && restType !== "long") return;
 

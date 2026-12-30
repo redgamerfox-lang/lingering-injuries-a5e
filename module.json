@@ -1,23 +1,24 @@
 {
   "url": "https://github.com/redgamerfox-lang/lingering-injuries-a5e",
-  "manifest": "https://github.com/redgamerfox-lang/lingering-injuries-a5e/releases/latest/download/module.json",
-  "download": "https://github.com/redgamerfox-lang/lingering-injuries-a5e/releases/latest/download/module.zip",
+  "manifest": "https://raw.githubusercontent.com/redgamerfox-lang/lingering-injuries-a5e/v14/module.json",
+  "download": "https://github.com/redgamerfox-lang/lingering-injuries-a5e/releases/download/0.2.0/module.zip",
   "readme": "https://github.com/redgamerfox-lang/lingering-injuries-a5e/blob/main/README.md",
   "bugs": "https://github.com/redgamerfox-lang/lingering-injuries-a5e/issues",
-  "license": "MIT",
+  "license": "LICENSE",
   "id": "lingering-injuries-a5e",
   "title": "Lingering Injuries A5e",
   "description": "Tracks homebrew lingering injuries on character and NPC sheets, with severity values and toggleable effects.",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "compatibility": {
-    "minimum": "13",
-    "verified": "13.351"
+    "minimum": "14",
+    "verified": "14.371"
   },
   "authors": [
     {
       "name": "R. Foxblood"
     }
   ],
+  "socket": true,
   "esmodules": [
     "scripts/main.js"
   ],
@@ -37,7 +38,7 @@
         "id": "a5e",
         "type": "system",
         "compatibility": {
-          "minimum": "1.1.14"
+          "minimum": "1.5.5"
         }
       }
     ]

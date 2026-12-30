@@ -115,10 +115,11 @@
   grid-template-rows: auto 1fr;
   column-gap: 8px;
   align-items: center;
-  margin: 8px 8px 12px;
+  margin: 0;
   padding: 0px 0px 0px 8px;
-  border: 1px solid var(--color-border-light-primary, #7a7971);
-  border-radius: 7px;
+  border: none;
+  border-top: 1px solid rgba(0, 0, 0, 0.5);
+  border-radius: 0;
   background: rgba(0, 0, 0, 0.75);
   cursor: pointer;
   font-size: 0.9em;
@@ -150,7 +151,7 @@
   line-height: 1;
   border: 1px solid rgba(0, 0, 0, 0.6);
   box-shadow: -2px 0 4px rgba(0, 0, 0, 0.33);
-  z-index: 1
+  z-index: 1;
 }
 
 .li-bar__value--green { background: #2f6b2f; }
@@ -166,8 +167,15 @@
   gap: 8px;
   margin: 0px 0px 3px -8px;
   padding: 2px 44px 2px 8px;
-  border-radius: 4px 4px 0 0;
-  background: #426066;
+  border-radius: 0;
+  background: var(
+    --a5e-primary-nav-background,
+    radial-gradient(circle, #4d737a, #3a555b)
+  );
+  box-shadow: inset 0 0 0 1px var(
+    --a5e-primary-nav-border,
+    rgba(255, 255, 255, 0.22)
+  );
   color: #f6f1ea;
   font-family: Signika, "Palatino Linotype", sans-serif;
   font-size: 14px;
@@ -215,7 +223,6 @@
   border-radius: 50%;
   line-height: 1;
   font-variant-numeric: tabular-nums;
-  font-variant-numeric: tabular-nums;
   background: rgba(0, 0, 0, 0.35);
 }
 
@@ -258,8 +265,6 @@
 }
 
 .li-bar__penalty--active { color: #ffffff; }
-
-.li-bar-wrap { position: relative; }
 
 .li-bar__status {
   margin: 0 0 0 -4px;
@@ -317,11 +322,13 @@
   background: none;
 }
 
-.a5e-actor-sheet {
+/* Modify only A5E sheets containing our injury tracker. */
+.a5e-actor-sheet:where(:has(> .li-bar-wrap)) {
   grid-template-rows: auto auto auto 1fr auto;
 }
 
 .li-bar-wrap {
+  position: relative;
   grid-column: 1 / -1;
   grid-row: 6;
 }
@@ -344,10 +351,6 @@
   height: 80px;
   flex: 0 0 auto;
   cursor: pointer;
-}
-
-.li-tile--filled {
-  background: var(--tint);
 }
 
 .li-tile__icon {
@@ -421,7 +424,12 @@
   margin: 0 0 3px;
   padding: 6px 10px;
   border-radius: 3px;
-  background: var(--tint);
+  background: radial-gradient(
+    circle,
+    var(--tint),
+    color-mix(in srgb, var(--tint) 74%, black)
+  );
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
   color: #fff;
   font-size: 1.05em;
   font-weight: bold;
@@ -535,4 +543,207 @@
 .li-finesse__btn--active {
   outline: 2px solid var(--color-border-highlight, #ff6400);
   font-weight: bold;
+}
+
+/* ==========================================
+   Injury tile illumination
+   ========================================== */
+
+/* Hide the fill unless the category is expanded. */
+.li-injuries .li-tile:not(.li-tile--cog) {
+  background: transparent;
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+/* Move the SVG mask onto a child layer so
+   the parent can cast a silhouette-shaped glow. */
+.li-injuries .li-tile:not(.li-tile--cog) .li-tile__icon {
+  background: transparent;
+  -webkit-mask: none;
+  mask: none;
+  transition: filter 0.2s ease;
+}
+
+.li-injuries .li-tile:not(.li-tile--cog) .li-tile__icon::before {
+  content: "";
+  display: block;
+  width: 100%;
+  height: 100%;
+  background-color: #fff;
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
+}
+
+/* Empty tiles — subtle glow on hover. */
+.li-injuries .li-tile:not(.li-tile--cog):not(.li-tile--filled):hover {
+  box-shadow: 0 0 8px 1px
+    color-mix(in srgb, var(--tint) 55%, transparent);
+}
+
+.li-injuries .li-tile:not(.li-tile--cog):not(.li-tile--filled):hover .li-tile__icon {
+  filter:
+    drop-shadow(0 0 2px var(--tint))
+    drop-shadow(0 0 5px var(--tint))
+    drop-shadow(0 0 8px var(--tint));
+}
+
+/* Occupied tiles — persistent glow. */
+.li-injuries .li-tile--filled {
+  box-shadow: 0 0 10px 2px
+    color-mix(in srgb, var(--tint) 70%, transparent);
+}
+
+.li-injuries .li-tile--filled .li-tile__icon {
+  filter:
+    drop-shadow(0 0 2px var(--tint))
+    drop-shadow(0 0 5px var(--tint))
+    drop-shadow(0 0 10px var(--tint));
+}
+
+/* Occupied tiles — intensified glow on hover. */
+.li-injuries .li-tile--filled:hover {
+  box-shadow: 0 0 14px 3px
+    color-mix(in srgb, var(--tint) 90%, transparent);
+}
+
+.li-injuries .li-tile--filled:hover .li-tile__icon {
+  filter:
+    drop-shadow(0 0 2px var(--tint))
+    drop-shadow(0 0 4px var(--tint))
+    drop-shadow(0 0 8px var(--tint))
+    drop-shadow(0 0 14px var(--tint));
+}
+
+/* Expanded category — restore solid damage color. */
+.li-injuries .li-tile.li-tile--active:not(.li-tile--cog) {
+  background: var(--tint);
+  box-shadow: 0 0 10px 2px
+    color-mix(in srgb, var(--tint) 70%, transparent);
+}
+
+.li-injuries .li-tile.li-tile--active:not(.li-tile--cog) .li-tile__icon {
+  filter: none;
+}
+
+/* ==========================================
+   Withstand Hit Dice illumination
+   ========================================== */
+
+/* Remove inherited A5E tile backgrounds. */
+.li-withstand-picker .a5e-hit-die,
+.li-withstand-picker .a5e-hit-die:hover {
+  background: transparent !important;
+  box-shadow: none;
+  transition:
+    box-shadow 0.2s ease,
+    border-color 0.2s ease;
+}
+
+/* Available dice — hover. */
+.li-withstand-picker .a5e-hit-die.li-die--available:hover {
+  border-color: #4dc9b0;
+  box-shadow: 0 0 7px 1px rgba(77, 201, 176, 0.55);
+}
+
+/* Selected dice — persistent illumination. */
+.li-withstand-picker .a5e-hit-die.li-die--selected {
+  border-color: #4dc9b0;
+  box-shadow: 0 0 10px 2px rgba(77, 201, 176, 0.7);
+}
+
+/* Selected dice — intensified illumination on hover. */
+.li-withstand-picker .a5e-hit-die.li-die--selected:hover {
+  border-color: #72ffe1;
+  box-shadow:
+    0 0 6px 2px rgba(77, 201, 176, 0.9),
+    0 0 14px 3px rgba(77, 201, 176, 0.75);
+}
+
+/* Selected die symbol illumination. */
+.li-withstand-picker .a5e-hit-die.li-die--selected::before {
+  opacity: 0.8;
+  filter: drop-shadow(0 0 4px #4dc9b0);
+}
+
+/* ==========================================
+   Withstand — compact horizontal dice layout
+   ========================================== */
+
+.li-withstand-dice-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(58px, 1fr));
+  gap: 8px;
+  width: 100%;
+  margin-bottom: 10px;
+}
+
+.li-withstand-die-wrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.li-withstand-die-wrapper .a5e-hit-die {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  height: 54px;
+  box-sizing: border-box;
+}
+
+.li-withstand-die-wrapper [data-li-count] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px;
+  height: 23px;
+  padding: 2px 6px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 2px;
+  font-size: 13px;
+  font-weight: bold;
+  white-space: nowrap;
+}
+
+.li-withstand-picker .notes {
+  margin: 6px 0;
+  font-size: 13px;
+}
+
+/* ==========================================
+   Withstand — dialog layout
+   ========================================== */
+
+.li-withstand-heading,
+.li-withstand-reduction {
+  display: flex;
+  justify-content: space-between;
+}
+
+.li-withstand-heading {
+  margin-bottom: 12px;
+}
+
+.li-withstand-picker [data-li-die] {
+  cursor: pointer;
+  user-select: none;
+}
+
+.li-withstand-picker .li-withstand-instructions {
+  text-align: center;
+}
+
+/* ==========================================
+   Legacy injury migration
+   ========================================== */
+
+.li-migration__entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
 }

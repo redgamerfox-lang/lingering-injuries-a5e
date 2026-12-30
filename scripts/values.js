@@ -10,15 +10,33 @@ export function getDerivedThreshold(actor) {
   const con = actor.system.abilities?.con?.value ?? 10;
   const hardy = actor.getFlag(MODULE_ID, "hardyThreshold") === true;
   const construct = actor.getFlag(MODULE_ID, "construct") === true;
-  // details.level can lag behind the class items, so take whichever is higher
-  const classLevels = (actor.items ?? [])
-    .filter(item => item.type === "class")
-    .reduce((sum, item) => sum + (Number(item.system.classLevels) || 0), 0);
-  const level = Math.max(Number(actor.system.details?.level) || 0, classLevels);
-  const rank = actor.type === "npc" ? (actor.system.details?.cr ?? 0) : level;
+
+  // Use A5E's prepared character level, respecting class automation.
+  // Fall back to the original calculation if it is unavailable.
+  let rank;
+
+  if (actor.type === "npc") {
+    rank = Number(actor.system.details?.cr) || 0;
+  } else if (Number.isFinite(actor.levels?.character)) {
+    rank = actor.levels.character;
+  } else {
+    const classLevels = (actor.items ?? [])
+      .filter(item => item.type === "class")
+      .reduce(
+        (sum, item) => sum + (Number(item.system.classLevels) || 0),
+        0
+      );
+
+    rank = Math.max(
+      Number(actor.system.details?.level) || 0,
+      classLevels
+    );
+  }
+
   const fatigue = actor.system.attributes?.fatigue ?? 0;
   const contribution = hardy ? Math.floor(rank) : Math.floor(rank / 2);
   const base = Math.max(con + contribution - fatigue, 1);
+
   return construct ? base * 2 : base;
 }
 
@@ -42,7 +60,7 @@ export function getSeverityTotal(actor) {
   }, 0);
 }
 
-/** Which threshold band the total lands in. Constructs die at twice the threshold. */
+/** Which threshold band the total lands in. Constructs die when exceeding twice the threshold. */
 export function getBand(total, threshold, construct = false) {
   if (total > threshold * (construct ? 2 : 3)) return "triple";
   if (total > threshold * 2) return "double";
@@ -62,9 +80,20 @@ export function getMaxHitDice(actor) {
   return Object.values(pools).reduce((sum, pool) => sum + (Number(pool?.total) || 0), 0);
 }
 
-/** Remaining uses of Withstand; defaults to ⌊prof ÷ 2⌋ until stored. */
+/**
+ * Remaining Withstand uses, limited to the current maximum.
+ * An absent flag means all uses are available.
+ * Unlinked tokens may explicitly store "full" to override
+ * an exhausted value inherited from their base actor.
+ */
 export function getWithstandUses(actor) {
   const prof = actor.system.attributes?.prof ?? 0;
+  const max = Math.max(Math.floor(prof / 2), 0);
   const stored = actor.getFlag(MODULE_ID, "withstandUses");
-  return Number.isFinite(stored) ? stored : Math.floor(prof / 2);
+
+  if (stored == null || stored === "full") return max;
+
+  return Number.isFinite(stored)
+    ? clamp(stored, 0, max)
+    : max;
 }

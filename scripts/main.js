@@ -589,8 +589,8 @@ function findLegacyAbilityPenalties(presets, actors = game.actors) {
       if (!preset) continue;
 
       const expected = buildPresetData(preset);
-      current.effect = canonicalInjuryDescription(current.effect);
       const current = buildPresetData(injury);
+      current.effect = canonicalInjuryDescription(current.effect);
 
       // Severity and activation state are actor-specific.
       // Compare the remaining mechanical definition.
@@ -635,8 +635,8 @@ function buildLegacyMigrationPlan(presets, selected, actors = game.actors) {
       if (!preset) continue;
 
       const expected = buildPresetData(preset);
-      current.effect = canonicalInjuryDescription(current.effect);
       const current = buildPresetData(injury);
+      current.effect = canonicalInjuryDescription(current.effect);
 
       // Ignore individually assigned severity.
       current.severity = expected.severity;

@@ -77,6 +77,17 @@ Notable changes to Lingering Injuries A5e are documented here.
 - Migration support is limited to Lingering Injuries data and does not repair unrelated A5E system or campaign data.
 - A complete world backup is strongly recommended before upgrading.
 
+## 0.1.5
+
+- Added the compact Withstand picker with mixed Hit Dice.
+- Withstand prompts now go to the owning player, with the GM as fallback.
+- Injury windows update live, and unlinked tokens get separate windows.
+- Added Save as Preset and damage-colored tile glow.
+- Preset updates no longer delete custom presets.
+- Injury penalties now count toward death save success and failure.
+- The editor now requires an Injury Source and blocks outdated saves.
+- Fixed Spine (Grappler), lost "Penalize All" settings and missing preset names.
+
 ## [0.1.4]
 
 Legacy Foundry V13 release.

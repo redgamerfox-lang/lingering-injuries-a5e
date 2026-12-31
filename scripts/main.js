@@ -10,6 +10,7 @@ import {
 } from "./values.js";
 
 import { EFFECT_KEYS } from "./effect-keys.js";
+import { pickWithstandDice } from "./withstand-picker.js";
 
 Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "playersCanEdit", {
@@ -26,8 +27,47 @@ Hooks.once("init", () => {
     type: String,
     default: ""
   });
+  // Tracks built-in injury presets without overwriting GM customizations.
+  game.settings.register(MODULE_ID, "presetRegistry", {
+    scope: "world",
+    config: false,
+    type: String,
+    default: "[]"
+  });
   const proto = CONFIG.Actor.documentClass.prototype;
   const originalRollDeathSave = proto.rollDeathSavingThrow;
+
+  // A5E records death saves from the natural d20. When an injury penalty
+  // applies, use the modified total. Natural 1s and 20s are left alone.
+  const originalDeathTracking = proto.updateDeathSavingThrowFigures;
+
+  if (typeof originalDeathTracking === "function") {
+    proto.updateDeathSavingThrowFigures = async function (roll, ...args) {
+      const natural = roll?.dice?.[0]?.total;
+      const total = roll?.total;
+      const penalty = getDeathSavePenalty(
+        getSeverityTotal(this),
+        getThreshold(this),
+        this.system.attributes?.prof ?? 0,
+        this.getFlag(MODULE_ID, "construct") === true
+      );
+
+      if (
+        !Number.isFinite(natural) || !Number.isFinite(total) ||
+        natural === 1 || natural === 20 || penalty <= 0
+      ) {
+        return originalDeathTracking.call(this, roll, ...args);
+      }
+
+      // Stay within 2-19 so a modified total can't act as a natural 1 or 20.
+      const result = Math.min(19, Math.max(2, total));
+      return originalDeathTracking.call(
+        this, { dice: [{ total: result }], total }, ...args
+      );
+    };
+  } else {
+    console.warn(`${MODULE_ID} | A5E death save tracking method not found.`);
+  }
 
   proto.rollDeathSavingThrow = function (options = {}) {
     return (...args) => {
@@ -210,65 +250,578 @@ Hooks.on("renderApplicationV2", (app, element) => {
   element.querySelector("form")?.prepend(wrap);
 });
 
-/* Ships the presets as a world compendium, since v11 packs must be LevelDB and this avoids
-   a build step. Created once, only if it doesn't already exist. */
+/* ==========================================================
+   Injury Preset Compendium
+   Foundry V14 / A5E 1.5.5
+
+   Synchronizes built-in presets without deleting or replacing
+   GM-created or locally modified injury presets.
+   ========================================================== */
+
 const PRESET_PACK = "lingering-injuries-presets";
 
-const hashText = text => {
-  let hash = 5381;
-  for (let i = 0; i < text.length; i++) hash = (hash * 33) ^ text.charCodeAt(i);
-  return (hash >>> 0).toString(36);
-};
+// Developer diagnostic: enable to preview preset synchronization
+// without committing preset changes or running injury migrations.
+const PRESET_SYNC_PREVIEW = false;
 
-const seedPresetPack = async () => {
-  if (!game.user.isGM) return;
+/**
+ * Build the reusable injury data stored on a preset Item.
+ */
+function buildPresetData(preset) {
+  return {
+    severity: preset.severity ?? 1,
+    damageType: preset.damageType ?? "bludgeoning",
+    effect: preset.effect ?? "",
+    changes: preset.changes ?? [],
+    statuses: preset.statuses ?? [],
+    abilityPenalty: preset.abilityPenalty === true
+  };
+}
 
-  const response = await fetch(`/modules/${MODULE_ID}/data/injuries.json`);
-  if (!response.ok) return;
+/**
+ * Produce a consistent representation of preset contents.
+ * Object property order does not affect the comparison.
+ */
+function presetSnapshot(name, injury) {
+  return JSON.stringify({ name, injury }, (key, value) => {
+    if (
+      value &&
+      typeof value === "object" &&
+      !Array.isArray(value)
+    ) {
+      return Object.fromEntries(
+        Object.entries(value).sort(([a], [b]) =>
+          a < b ? -1 : a > b ? 1 : 0
+        )
+      );
+    }
 
-  const text = await response.text();
-  const hash = hashText(text);
-  if (game.settings.get(MODULE_ID, "presetHash") === hash) return;
+    return value;
+  });
+}
 
-  const presets = JSON.parse(text);
+/**
+ * Historical descriptions retained for compatibility with
+ * existing injuries and unregistered V13 presets.
+ */
+const LEGACY_EFFECT_DESCRIPTIONS = new Map([
+  [
+    "Bludgeoning Injury (Crusher)",
+    {
+      damageType: "bludgeoning",
+      original: "As long as a creature that is not a construct, ooze, plant or undead has this Injury, it suffers a penalty to Wisdom ability checks, Wisdom saving throws and Wisdom-based attack and damage rolls equal to half of this Injury’s Severity (maximum penalty of -5, minimum of -1). Additionally, whenever the creature takes damage while it has less than half its maximum number of hit points, it must succeed on a Constitution saving throw (DC = this Injury’s severity plus half the amount of damage it takes) or be stunned until the beginning of its next turn..",
+      from: "next turn..",
+      to: "next turn."
+    }
+  ],
+  [
+    "Force Injury (Telekinetic)",
+    {
+      damageType: "force",
+      original: "As long as a creature that is not a construct or plant has this Injury, it suffers a penalty to Intelligence ability checks, Intelligence saving throws and Intelligence-based attack rolls equal to half of this Injury’s Severity (maximum penalty of -5, minimum of -1) and it has disadvantage on Constitution saving throws it makes to maintain concentration.",
+      from: "Intelligence-based attack rolls",
+      to: "Intelligence-based attack and damage rolls"
+    }
+  ]
+]);
 
-  const pack = game.packs.get(`world.${PRESET_PACK}`)
-    ?? await CompendiumCollection.createCompendium({
-      name: PRESET_PACK,
-      label: game.i18n.localize("LINGERING_INJURIES_A5E.PresetPackLabel"),
-      type: "Item",
-      package: "world"
-    });
-
-  const stale = await pack.getDocuments();
-  if (stale.length) {
-    await CONFIG.Item.documentClass.deleteDocuments(stale.map(doc => doc.id), { pack: pack.collection });
+/**
+ * Recognize exact historical descriptions without rewriting
+ * custom injury text or changing stored actor data.
+ */
+function canonicalInjuryDescription(text) {
+  for (const legacy of LEGACY_EFFECT_DESCRIPTIONS.values()) {
+    if (text === legacy.original) {
+      return text.replace(legacy.from, legacy.to);
+    }
   }
 
-  const docs = presets.map(preset => ({
-    name: preset.name,
-    type: "object",
-    img: "icons/svg/aura.svg",
-    flags: {
-      [MODULE_ID]: {
-        injury: {
-          severity: preset.severity ?? 1,
-          damageType: preset.damageType ?? "bludgeoning",
-          effect: preset.effect ?? "",
-          changes: preset.changes ?? [],
-          statuses: preset.statuses ?? [],
-          abilityPenalty: preset.abilityPenalty === true
+  return text;
+}
+
+/**
+ * Known historical built-in preset definitions.
+ * Only exact matches qualify for automatic adoption
+ * and correction during legacy world migration.
+ */
+const LEGACY_PRESET_SNAPSHOTS = new Map([
+  [
+    "Spine (Grappler)",
+    presetSnapshot("Spine (Grappler)", {
+      severity: 1,
+      damageType: "bludgeoning",
+      effect: "The creature is stunned, but it can still move and speak. Additionally, its walking speed becomes 5 if it is not already lower and it can't benefit from any bonuses to its speed. If this Injury is not removed within 3 days of gaining it, the creature becomes paralyzed until it is removed.",
+      changes: [
+        {
+          key: "system.attributes.movement.walk.distance",
+          mode: 3,
+          value: "5"
+        }
+      ],
+      statuses: ["stunned"],
+      abilityPenalty: false
+    })
+  ]
+]);
+
+// Recognize unchanged historical ability-linked presets.
+for (const [name, legacy] of LEGACY_EFFECT_DESCRIPTIONS) {
+  LEGACY_PRESET_SNAPSHOTS.set(
+    name,
+    presetSnapshot(name, {
+      severity: 1,
+      damageType: legacy.damageType,
+      effect: legacy.original,
+      changes: [{
+        key: "system.bonuses.ability",
+        mode: 2,
+        value: "-min(max(floor(@severity/2), 1), 5)"
+      }],
+      statuses: [],
+      abilityPenalty: true
+    })
+  );
+}
+
+/**
+ * Create or synchronize the world's injury preset library.
+ */
+async function seedPresetPack() {
+  // Only one active GM should perform synchronization.
+  if (game.users.activeGM?.id !== game.user.id) return;
+
+  try {
+    const path = foundry.utils.getRoute(
+      `modules/${MODULE_ID}/data/injuries.json`
+    );
+
+    const response = await fetch(path);
+
+    if (!response.ok) {
+      throw new Error(
+        `Unable to load injuries.json (HTTP ${response.status}).`
+      );
+    }
+
+    const presets = await response.json();
+
+    if (!Array.isArray(presets) || !presets.length) {
+      throw new Error("The injury preset file is empty or invalid.");
+    }
+
+    // Validate all incoming definitions before writing anything.
+    const keys = new Set();
+
+    for (const preset of presets) {
+      if (
+        typeof preset?.name !== "string" ||
+        !preset.name.trim()
+      ) {
+        throw new Error("An injury preset is missing its name.");
+      }
+
+      const key = preset.presetId ?? preset.name;
+
+      if (
+        typeof key !== "string" ||
+        !key.trim() ||
+        keys.has(key)
+      ) {
+        throw new Error(`Invalid or duplicate preset ID: ${key}`);
+      }
+
+      if (
+        (preset.changes != null && !Array.isArray(preset.changes)) ||
+        (preset.statuses != null && !Array.isArray(preset.statuses))
+      ) {
+        throw new Error(`Invalid preset data: ${preset.name}`);
+      }
+
+      keys.add(key);
+    }
+
+    let pack = game.packs.get(`world.${PRESET_PACK}`);
+
+    const saved = JSON.parse(
+      game.settings.get(MODULE_ID, "presetRegistry")
+    );
+
+    if (
+      !Array.isArray(saved) ||
+      saved.some(entry =>
+        typeof entry?.key !== "string" ||
+        typeof entry?.id !== "string" ||
+        typeof entry?.baseline !== "string"
+      ) ||
+      new Set(saved.map(entry => entry.key)).size !== saved.length ||
+      new Set(saved.map(entry => entry.id)).size !== saved.length
+    ) {
+      throw new Error("The injury preset registry is invalid.");
+    }
+
+    // A missing pack requires a fresh registration.
+    const registry = new Map(
+      (pack ? saved : []).map(entry => [entry.key, entry])
+    );
+    
+    if (!pack) {
+      if (PRESET_SYNC_PREVIEW) {
+        console.log(
+          `${MODULE_ID} | Would create injury compendium ` +
+          `with ${presets.length} presets.`
+        );
+        return;
+      }
+
+      pack = await foundry.documents.collections
+        .CompendiumCollection.createCompendium({
+          name: PRESET_PACK,
+          label: game.i18n.localize(
+            "LINGERING_INJURIES_A5E.PresetPackLabel"
+          ),
+          type: "Item",
+          package: "world"
+        });
+    }
+
+    if (pack.documentName !== "Item") {
+      throw new Error("The injury compendium is not an Item pack.");
+    }
+
+    if (pack.locked) {
+      console.warn(
+        `${MODULE_ID} | Injury compendium is locked. ` +
+        "Preset synchronization skipped."
+      );
+      return;
+    }
+
+    const documents = await pack.getDocuments();
+
+    const registeredIds = new Set(
+      [...registry.values()].map(entry => entry.id)
+    );
+
+    const report = [];
+
+    for (const preset of presets) {
+      const key = preset.presetId ?? preset.name;
+      const injury = buildPresetData(preset);
+      const incoming = presetSnapshot(preset.name, injury);
+
+      // Recognize exact historical built-in definitions
+      // before normal registry synchronization.
+      const legacySnapshot = LEGACY_PRESET_SNAPSHOTS.get(key);
+
+      if (!registry.has(key) && legacySnapshot) {
+        const candidates = documents.filter(doc =>
+          !registeredIds.has(doc.id) &&
+          doc.name === preset.name
+        );
+
+        if (candidates.length === 1) {
+          const candidate = candidates[0];
+
+          if (
+            candidate.type === "object" &&
+            candidate.getFlag(MODULE_ID, "customPreset") !== true &&
+            presetSnapshot(
+              candidate.name,
+              candidate.getFlag(MODULE_ID, "injury")
+            ) === legacySnapshot
+          ) {
+            registry.set(key, {
+              key,
+              id: candidate.id,
+              baseline: legacySnapshot
+            });
+
+            registeredIds.add(candidate.id);
+          }
         }
       }
-    }
-  }));
 
-  await CONFIG.Item.documentClass.createDocuments(docs, { pack: pack.collection });
-  await game.settings.set(MODULE_ID, "presetHash", hash);
-};
+      const entry = registry.get(key);
+
+      // Previously registered built-in preset.
+      if (entry) {
+        const doc = documents.find(d => d.id === entry.id);
+
+        if (!doc) {
+          report.push({
+            Preset: preset.name,
+            Action: "Preserve deletion"
+          });
+          continue;
+        }
+
+        const current = presetSnapshot(
+          doc.name,
+          doc.getFlag(MODULE_ID, "injury")
+        );
+
+        if (current === incoming) {
+          entry.baseline = incoming;
+
+          report.push({
+            Preset: preset.name,
+            Action: "Unchanged"
+          });
+          continue;
+        }
+
+        if (current !== entry.baseline) {
+          report.push({
+            Preset: preset.name,
+            Action: "Preserve GM modifications"
+          });
+          continue;
+        }
+
+        // Only update an unchanged built-in document.
+        if (!PRESET_SYNC_PREVIEW) {
+          await doc.update({
+            name: preset.name,
+            [`flags.${MODULE_ID}.injury`]: injury
+          });
+
+          entry.baseline = incoming;
+        }
+
+        report.push({
+          Preset: preset.name,
+          Action: "Update built-in"
+        });
+        continue;
+      }
+
+      // First migration from an older module version.
+      const matches = documents.filter(doc =>
+        !registeredIds.has(doc.id) &&
+        doc.name === preset.name
+      );
+
+      if (matches.length > 0) {
+        const doc = matches[0];
+
+        const identical =
+          matches.length === 1 &&
+          doc.type === "object" &&
+          doc.getFlag(MODULE_ID, "customPreset") !== true &&
+          presetSnapshot(
+            doc.name,
+            doc.getFlag(MODULE_ID, "injury")
+          ) === incoming;
+
+        if (identical) {
+          registry.set(key, {
+            key,
+            id: doc.id,
+            baseline: incoming
+          });
+
+          registeredIds.add(doc.id);
+
+          report.push({
+            Preset: preset.name,
+            Action: "Adopt existing preset"
+          });
+        } else {
+          report.push({
+            Preset: preset.name,
+            Action: "Preserve unregistered preset"
+          });
+        }
+
+        continue;
+      }
+
+      // No matching document exists. Create a new built-in.
+      if (!PRESET_SYNC_PREVIEW) {
+        const [created] = await CONFIG.Item.documentClass
+          .createDocuments([{
+            name: preset.name,
+            type: "object",
+            img: "icons/svg/aura.svg",
+            flags: {
+              [MODULE_ID]: {
+                injury
+              }
+            }
+          }], {
+            pack: pack.collection
+          });
+
+        if (!created) {
+          throw new Error(
+            `Unable to create preset: ${preset.name}`
+          );
+        }
+
+        registry.set(key, {
+          key,
+          id: created.id,
+          baseline: incoming
+        });
+
+        registeredIds.add(created.id);
+        documents.push(created);
+      }
+
+      report.push({
+        Preset: preset.name,
+        Action: "Create built-in"
+      });
+    }
+
+    if (PRESET_SYNC_PREVIEW) {
+      console.groupCollapsed(
+        `${MODULE_ID} | Preset synchronization (PREVIEW ONLY)`
+      );
+
+      console.table(report);
+
+      const totals = {};
+
+      for (const row of report) {
+        totals[row.Action] = (totals[row.Action] ?? 0) + 1;
+      }
+
+      console.table(totals);
+      console.log("Registered built-in presets:", registry.size);
+      console.groupEnd();
+    }
+
+    // Do not persist anything while preview mode is enabled.
+    if (PRESET_SYNC_PREVIEW) return;
+
+    const updated = JSON.stringify([...registry.values()]);
+
+    if (updated !== game.settings.get(MODULE_ID, "presetRegistry")) {
+      await game.settings.set(
+        MODULE_ID,
+        "presetRegistry",
+        updated
+      );
+    }
+
+  } catch (error) {
+    console.error(
+      `${MODULE_ID} | Injury preset synchronization failed:`,
+      error
+    );
+
+    ui.notifications.error(
+      game.i18n.localize("LINGERING_INJURIES_A5E.PresetSyncFailed")
+    );
+  }
+}
 
 if (game.ready) seedPresetPack();
 else Hooks.once("ready", seedPresetPack);
+
+/**
+ * Save an injury as an independent, GM-created world preset.
+ * Does not modify the originating actor or injury.
+ */
+async function saveCustomPreset(preset) {
+  if (!game.user.isGM) return false;
+
+  try {
+    const pack = game.packs.get(`world.${PRESET_PACK}`);
+
+    if (!pack || pack.documentName !== "Item") {
+      ui.notifications.error(
+        game.i18n.localize("LINGERING_INJURIES_A5E.PresetPackMissing")
+      );
+      return false;
+    }
+
+    if (pack.locked) {
+      ui.notifications.warn(
+        game.i18n.localize("LINGERING_INJURIES_A5E.PresetPackLocked")
+      );
+      return false;
+    }
+
+    const originalName = preset.name?.trim();
+
+    if (!originalName) {
+      ui.notifications.warn(
+        game.i18n.localize("LINGERING_INJURIES_A5E.PresetNameRequired")
+      );
+      return false;
+    }
+
+    // Avoid overwriting or duplicating existing preset names.
+    const index = await pack.getIndex();
+
+    const names = new Set(
+      Array.from(index.values()).map(entry =>
+        entry.name.trim().toLowerCase()
+      )
+    );
+
+    let name = originalName;
+
+    if (names.has(name.toLowerCase())) {
+      const suffix = game.i18n.localize(
+        "LINGERING_INJURIES_A5E.CustomSuffix"
+      );
+
+      name = `${originalName} (${suffix})`;
+
+      let number = 2;
+
+      while (names.has(name.toLowerCase())) {
+        name = `${originalName} (${suffix} ${number})`;
+        number++;
+      }
+    }
+
+    // Retain reusable injury information only.
+    const injury = foundry.utils.deepClone(
+      buildPresetData(preset)
+    );
+
+    const [created] = await CONFIG.Item.documentClass.createDocuments(
+      [{
+        name,
+        type: "object",
+        img: "icons/svg/aura.svg",
+        flags: {
+          [MODULE_ID]: {
+            customPreset: true,
+            injury
+          }
+        }
+      }],
+      { pack: pack.collection }
+    );
+
+    if (!created) {
+      throw new Error("The custom preset could not be created.");
+    }
+
+    ui.notifications.info(
+      game.i18n.format("LINGERING_INJURIES_A5E.PresetSaved", { name })
+    );
+
+    return true;
+
+  } catch (error) {
+    console.error(
+      `${MODULE_ID} | Failed to save custom injury preset:`,
+      error
+    );
+
+    ui.notifications.error(
+      game.i18n.localize("LINGERING_INJURIES_A5E.PresetSaveFailed")
+    );
+
+    return false;
+  }
+}
 
 const PANEL_CLASS = "li-injuries";
 const BAR_CLASS = "li-bar";
@@ -296,7 +849,10 @@ function getInjuries(actor) {
 function getSuppressedIds(injuries) {
   const groups = new Map();
   for (const injury of injuries) {
-    const key = (injury.effect ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+    const key = canonicalInjuryDescription(injury.effect ?? "")
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, " ");
     if (!key) continue;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(injury);
@@ -424,7 +980,7 @@ async function commit(actor, injuries) {
   refreshWindows();
 }
 
-async function addInjury(actor, { name, severity, damageType = "bludgeoning", effect = "", changes = [], statuses = [] }) {
+async function addInjury(actor, { name, severity, damageType = "bludgeoning", effect = "", changes = [], statuses = [], abilityPenalty = false }) {
   const injuries = foundry.utils.deepClone(getInjuries(actor));
   const injury = {
     id: foundry.utils.randomID(),
@@ -435,7 +991,7 @@ async function addInjury(actor, { name, severity, damageType = "bludgeoning", ef
     changes,
     statuses,
     active: true,
-    abilityPenalty: false,
+    abilityPenalty: abilityPenalty === true,
   };
   injuries.push(injury);
   await commit(actor, injuries);
@@ -516,114 +1072,287 @@ async function toggleInjury(actor, injury) {
   await updateInjury(actor, injury.id, { active: !injury.active });
 }
 
-async function withstandInjury(actor, injury) {
-  const uses = getWithstandUses(actor);
-  if (uses <= 0) {
-    ui.notifications.warn(game.i18n.localize("LINGERING_INJURIES_A5E.NoWithstandUses"));
+/**
+ * Route Withstand to an active player owner,
+ * falling back to the initiating GM.
+ */
+async function requestWithstand(actor, injury) {
+  if (!injury || getWithstandUses(actor) <= 0) return;
+
+  // Players creating their own injuries resolve them locally.
+  if (!game.user.isGM) {
+    if (actor.isOwner) await withstandInjury(actor, injury);
     return;
   }
 
-  const pools = actor.system.attributes?.hitDice ?? {};
-  const available = Object.entries(pools).filter(([, pool]) => (pool?.current ?? 0) > 0);
-  if (!available.length) {
-    ui.notifications.warn(game.i18n.localize("LINGERING_INJURIES_A5E.NoHitDice"));
+  const owners = game.users.filter(user =>
+    user.active &&
+    !user.isGM &&
+    actor.testUserPermission(
+      user,
+      CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER
+    )
+  );
+
+  // Prefer the player assigned to this character.
+  const recipient =
+    owners.find(user => user.character?.id === actor.id) ??
+    owners[0];
+
+  // No active player owner: the GM handles Withstand.
+  if (!recipient) {
+    await withstandInjury(actor, injury);
     return;
   }
 
-  const cap = Math.max(1, Math.floor(getMaxHitDice(actor) / 2));
-  const options = available
-    .map(([die, pool]) => `<option value="${die}">${die} (${pool.current})</option>`)
-    .join("");
-
-  const content = `
-    <div class="form-group">
-      <label>${game.i18n.localize("LINGERING_INJURIES_A5E.WithstandDie")}</label>
-      <select name="die">${options}</select>
-    </div>
-    <div class="form-group">
-      <label>${game.i18n.localize("LINGERING_INJURIES_A5E.WithstandCount")}</label>
-      <input type="number" name="count" value="1" min="1" max="${cap}" step="1">
-    </div>
-    <p class="notes">${game.i18n.format("LINGERING_INJURIES_A5E.WithstandUses", { n: uses })}</p>
-    <p class="notes">${game.i18n.localize("LINGERING_INJURIES_A5E.WithstandOptional")}</p>
-  `;
-
-  let picked = null;
-
-  await foundry.applications.api.DialogV2.wait({
-    window: {
-      title: game.i18n.format("LINGERING_INJURIES_A5E.WithstandTitle", { name: injury.name })
-    },
-    content,
-    position: { width: 360 },
-    buttons: [
-      {
-        action: "roll",
-        label: game.i18n.localize("LINGERING_INJURIES_A5E.WithstandRoll"),
-        default: true,
-        callback: (event, button) => {
-          const form = button.form;
-          picked = {
-            die: form.elements.die.value,
-            count: Math.max(parseInt(form.elements.count.value, 10) || 1, 1)
-          };
-          return true;
-        }
-      },
-      {
-        action: "skip",
-        label: game.i18n.localize("LINGERING_INJURIES_A5E.WithstandSkip"),
-        callback: () => null
-      }
-    ],
-    rejectClose: false
+  game.socket.emit(`module.${MODULE_ID}`, {
+    action: "requestWithstand",
+    recipientId: recipient.id,
+    actorUuid: actor.uuid,
+    injuryId: injury.id
   });
-
-  if (!picked) return;
-  await applyWithstand(actor, injury, picked.die, picked.count, cap, uses);
 }
 
-async function applyWithstand(actor, injury, die, count, cap, uses) {
-  const pool = actor.system.attributes.hitDice?.[die];
-  const spent = Math.min(count, cap, pool?.current ?? 0);
-  if (spent < 1) return;
+/**
+ * Receive Withstand requests on the intended player's client.
+ */
+Hooks.once("ready", () => {
+  game.socket.on(`module.${MODULE_ID}`, async data => {
+    if (data?.action !== "requestWithstand") return;
+    if (data.recipientId !== game.user.id) return;
+    if (game.user.isGM) return;
 
-  const conMod = actor.system.abilities?.con?.mod ?? 0;
-  const sign = conMod === 0 ? "" : conMod > 0 ? ` + ${conMod}` : ` - ${Math.abs(conMod)}`;
-  const roll = await new Roll(`${spent}${die}${sign}`).evaluate();
-  const stalwart = actor.getFlag(MODULE_ID, "stalwart") === true;
+    try {
+      const actor = await foundry.utils.fromUuid(data.actorUuid);
 
-  let diceTotal = roll.total;
-  if (stalwart && conMod > 0) {
-    diceTotal = 0;
-    for (const term of roll.terms) {
-      if (term.results) {
-        for (const result of term.results) diceTotal += Math.max(result.result ?? 0, conMod);
-      } else if (typeof term.total === "number") {
-        diceTotal += term.total;
-      }
+      if (!actor || actor.documentName !== "Actor") return;
+      if (!actor.isOwner) return;
+      if (getWithstandUses(actor) <= 0) return;
+
+      const injury = getInjuries(actor)
+        .find(i => i.id === data.injuryId);
+
+      if (!injury) return;
+
+      await withstandInjury(actor, injury);
+    } catch (error) {
+      console.error(
+        `${MODULE_ID} | Withstand request failed:`,
+        error
+      );
     }
+  });
+});
+
+/** Open the mixed Hit Dice Withstand selector. */
+async function withstandInjury(actor, injury) {
+  if (getWithstandUses(actor) <= 0) {
+    ui.notifications.warn(
+      game.i18n.localize("LINGERING_INJURIES_A5E.NoWithstandUses")
+    );
+    return;
   }
 
-  const reduction = Math.max(diceTotal, 0);
+  const pools = actor.system.attributes.hitDice ?? {};
 
-  const next = Math.max(injury.severity - reduction, 1);
+  if (!Object.values(pools).some(pool => pool.current > 0)) {
+    ui.notifications.warn(
+      game.i18n.localize("LINGERING_INJURIES_A5E.NoHitDice")
+    );
+    return;
+  }
+
+  const picked = await pickWithstandDice(actor, injury);
+
+  if (!picked) return;
+
+  await applyWithstand(actor, injury, picked);
+}
+
+/**
+ * Prepare Hit Dice expenditure across multiple die sizes
+ * and classes without modifying the actor yet.
+ */
+function prepareHitDiceExpenditure(actor, dice) {
+  const automated =
+    actor.type === "character" &&
+    actor.classAutomationFlags?.hitDice === true;
+
+  const pools = actor.system.attributes.hitDice ?? {};
+  const classes = Object.values(actor.classes ?? {});
+
+  const actorUpdates = {};
+  const classUpdates = [];
+
+  for (const [die, count] of Object.entries(dice)) {
+    if (!Number.isInteger(count) || count < 0) return null;
+    if (count === 0) continue;
+
+    const pool = pools[die];
+
+    if (!pool || pool.current < count) return null;
+
+    // NPCs and manually managed characters.
+    if (!automated) {
+      actorUpdates[`system.attributes.hitDice.${die}.current`] =
+        pool.current - count;
+
+      continue;
+    }
+
+    // Automated characters, including multiclass characters.
+    const dieSize = Number.parseInt(die.slice(1), 10);
+    let remaining = count;
+
+    for (const cls of classes) {
+      if (remaining <= 0) break;
+
+      const hitDice = cls.hitDice;
+
+      if (!hitDice || Number(hitDice.size) !== dieSize) continue;
+
+      const available = hitDice.current ?? 0;
+      if (available <= 0) continue;
+
+      const amount = Math.min(remaining, available);
+
+      classUpdates.push({
+        _id: cls.id,
+        "system.hp.hitDiceUsed":
+          (cls.system.hp.hitDiceUsed ?? 0) + amount
+      });
+
+      remaining -= amount;
+    }
+
+    if (remaining > 0) return null;
+  }
+
+  return { actorUpdates, classUpdates };
+}
+
+/**
+ * Resolve a mixed Hit Dice Withstand attempt.
+ */
+async function applyWithstand(actor, injury, picked) {
+  const uses = getWithstandUses(actor);
+  const cap = Math.max(1, Math.floor(getMaxHitDice(actor) / 2));
+
+  const count = Object.values(picked.dice)
+    .reduce((sum, n) => sum + n, 0);
+
+  if (uses <= 0 || count < 1 || count > cap) {
+    ui.notifications.warn(
+      game.i18n.localize("LINGERING_INJURIES_A5E.WithstandInvalid")
+    );
+    return;
+  }
+
+  const expenditure = prepareHitDiceExpenditure(
+    actor,
+    picked.dice
+  );
+
+  if (!expenditure) {
+    ui.notifications.warn(
+      game.i18n.localize("LINGERING_INJURIES_A5E.NoHitDice")
+    );
+    return;
+  }
+
+  // Use the formula generated by the selector.
+  const roll = await new Roll(picked.formula).evaluate();
+
+  const injuries = foundry.utils.deepClone(getInjuries(actor));
+  const current = injuries.find(i => i.id === injury.id);
+
+  if (!current) return;
+
+  const previous = current.severity;
+  const rolledReduction = Math.max(roll.total, 0);
+  const next = Math.max(previous - rolledReduction, 1);
+  const reduction = previous - next;
+
+  current.severity = next;
+
+  // Commit Hit Dice expenditure, injury severity and
+  // remaining Withstand uses in a single actor update.
+  const updates = {
+    ...expenditure.actorUpdates,
+    [`flags.${MODULE_ID}.injuries`]: injuries,
+    [`flags.${MODULE_ID}.withstandUses`]: uses - 1
+  };
+
+  // Include embedded Class Item updates for characters
+  // using automated Hit Dice management.
+  if (expenditure.classUpdates.length) {
+    updates.items = expenditure.classUpdates;
+  }
+
+  try {
+    const updated = await actor.update(updates);
+
+    if (!updated) {
+      throw new Error("Actor update was rejected.");
+    }
+
+    // Verify automated Hit Dice expenditure.
+    for (const change of expenditure.classUpdates) {
+      const cls = actor.items.get(change._id);
+
+      if (
+        cls?.system.hp.hitDiceUsed !==
+        change["system.hp.hitDiceUsed"]
+      ) {
+        throw new Error("Class Hit Dice expenditure mismatch.");
+      }
+    }
+
+    // Verify manual Hit Dice expenditure.
+    for (const [key, value] of Object.entries(
+      expenditure.actorUpdates
+    )) {
+      if (foundry.utils.getProperty(actor, key) !== value) {
+        throw new Error("Manual Hit Dice expenditure mismatch.");
+      }
+    }
+
+    // Verify injury severity and remaining uses.
+    const saved = getInjuries(actor)
+      .find(i => i.id === injury.id);
+
+    if (
+      saved?.severity !== next ||
+      actor.getFlag(MODULE_ID, "withstandUses") !== uses - 1
+    ) {
+      throw new Error("Withstand resource verification failed.");
+    }
+
+  } catch (error) {
+    console.error(`${MODULE_ID} | Withstand update failed:`, error);
+
+    ui.notifications.error(
+      game.i18n.localize("LINGERING_INJURIES_A5E.WithstandIncomplete")
+    );
+
+    return;
+  }
+
+  await syncEffects(actor);
+  refreshWindows();
 
   await roll.toMessage({
     speaker: ChatMessage.getSpeaker({ actor }),
-    flavor: game.i18n.format("LINGERING_INJURIES_A5E.WithstandFlavor", {
-      name: injury.name,
-      reduction,
-      from: injury.severity,
-      to: next
-    })
+    flavor: game.i18n.format(
+      "LINGERING_INJURIES_A5E.WithstandFlavor",
+      {
+        name: current.name,
+        reduction,
+        from: previous,
+        to: next
+      }
+    )
   });
-
-  await actor.update({
-    [`system.attributes.hitDice.${die}.current`]: Math.max((pool?.current ?? 0) - spent, 0)
-  });
-  await updateInjury(actor, injury.id, { severity: next });
-  await actor.setFlag(MODULE_ID, "withstandUses", Math.max(uses - 1, 0));
 }
 
 function buildRow(actor, injury, editable, suppressed) {
@@ -743,6 +1472,36 @@ function attachSuggest(input) {
   return panel;
 }
 
+/**
+ * Injury-specific dialog that prevents accidental loss of
+ * entered information when the Injury Source is missing.
+ */
+class InjuryEditorDialog extends foundry.applications.api.DialogV2 {
+  async _onSubmit(target, event) {
+    const action = target?.dataset?.action;
+
+    // Cancel should always remain available.
+    if (action !== "cancel") {
+      const source = this.element.querySelector('input[name="name"]');
+
+      if (source && !source.value.trim()) {
+        event?.preventDefault();
+
+        ui.notifications.warn(
+          game.i18n.localize("LINGERING_INJURIES_A5E.InjurySourceRequired")
+        );
+
+        source.focus();
+        source.select();
+
+        return this;
+      }
+    }
+
+    return super._onSubmit(target, event);
+  }
+}
+
 async function promptInjuryDialog(actor, existing = null, defaultType = null, preset = null) {
   const esc = foundry.utils.escapeHTML;
 
@@ -751,8 +1510,16 @@ async function promptInjuryDialog(actor, existing = null, defaultType = null, pr
 
   const content = `
     <div class="form-group">
-      <label>${game.i18n.localize("LINGERING_INJURIES_A5E.FieldName")}</label>
-      <input type="text" name="name" value="${esc(existing?.name ?? preset?.name ?? "")}" autofocus>
+      <label>
+        ${game.i18n.localize("LINGERING_INJURIES_A5E.FieldName")}
+        <span class="li-required" title="${esc(
+          game.i18n.localize("LINGERING_INJURIES_A5E.Required")
+        )}">*</span>
+      </label>
+      <input type="text" name="name"
+        value="${esc(existing?.name ?? preset?.name ?? "")}"
+        aria-required="true"
+        autofocus>
     </div>
     <div class="form-group">
       <label>${game.i18n.localize("LINGERING_INJURIES_A5E.FieldSeverity")}</label>
@@ -808,7 +1575,7 @@ async function promptInjuryDialog(actor, existing = null, defaultType = null, pr
   let settle;
   const done = new Promise(resolve => { settle = resolve; });
 
-  const dialog = new foundry.applications.api.DialogV2({
+  const dialog = new InjuryEditorDialog({
     window: {
       title: game.i18n.format(
         existing ? "LINGERING_INJURIES_A5E.EditTitle" : "LINGERING_INJURIES_A5E.AddTitle",
@@ -824,6 +1591,22 @@ async function promptInjuryDialog(actor, existing = null, defaultType = null, pr
         default: true,
         callback: (event, button) => settle(collect(button.form))
       },
+
+      // Only GMs may create reusable compendium presets.
+      ...(game.user.isGM ? [
+        {
+          action: "savePreset",
+          label: game.i18n.localize("LINGERING_INJURIES_A5E.SaveAsPreset"),
+          icon: "fa-solid fa-book",
+          callback: (event, button) => {
+            settle({
+              ...collect(button.form),
+              saveAsPreset: true
+            });
+          }
+        }
+      ] : []),
+
       {
         action: "cancel",
         label: game.i18n.localize("LINGERING_INJURIES_A5E.Cancel"),
@@ -925,20 +1708,59 @@ async function promptInjuryDialog(actor, existing = null, defaultType = null, pr
 
   const result = await done;
 
-  if (!result?.name) return;
+  if (!result) return;
+
+  // Editing permissions may have changed while the
+  // injury editor was open.
+  if (!canEdit(actor)) {
+    ui.notifications.warn(
+      game.i18n.localize(
+        "LINGERING_INJURIES_A5E.EditPermissionChanged"
+      )
+    );
+    return;
+  }
+
+  // Prevent an outdated editor from overwriting an
+  // injury modified or removed by another client.
+  if (existing && !result.saveAsPreset) {
+    const current = getInjuries(actor)
+      .find(i => i.id === existing.id);
+
+    if (!current || JSON.stringify(current) !== JSON.stringify(existing)) {
+      ui.notifications.warn(
+        game.i18n.localize(
+          "LINGERING_INJURIES_A5E.InjuryChanged"
+        )
+      );
+
+      refreshWindows();
+      return;
+    }
+  }
+
+  // Save a reusable preset without changing the actor.
+  if (result.saveAsPreset) {
+    await saveCustomPreset(result);
+    return;
+  }
+
+  if (!result.name) return;
+
   if (existing) {
     await updateInjury(actor, existing.id, result);
     return;
   }
 
   const created = await addInjury(actor, result);
-  if (created && actor.isOwner && getWithstandUses(actor) > 0) {
-    await withstandInjury(actor, created);
+
+  if (created) {
+    await requestWithstand(actor, created);
   }
 }
 
 function buildTile(actor, type, label, count, editable) {
-  const active = expandState.get(actor.id) === type;
+  const active = expandState.get(actor.uuid) === type;
 
   const tile = document.createElement("div");
   tile.className =
@@ -974,7 +1796,7 @@ function buildTile(actor, type, label, count, editable) {
   }
 
   tile.addEventListener("click", () => {
-    expandState.set(actor.id, active ? null : type);
+    expandState.set(actor.uuid, active ? null : type);
     refreshWindows();
   });
 
@@ -982,7 +1804,7 @@ function buildTile(actor, type, label, count, editable) {
 }
 
 function buildCogTile(actor) {
-  const active = expandState.get(actor.id) === "settings";
+  const active = expandState.get(actor.uuid) === "settings";
   const tile = document.createElement("div");
   tile.className = "li-tile li-tile--cog" + (active ? " li-tile--active" : "");
   tile.style.setProperty("--icon", `url("../assets/damage/cog.svg")`);
@@ -993,7 +1815,7 @@ function buildCogTile(actor) {
   tile.append(icon);
 
   tile.addEventListener("click", () => {
-    expandState.set(actor.id, active ? null : "settings");
+    expandState.set(actor.uuid, active ? null : "settings");
     refreshWindows();
   });
 
@@ -1023,7 +1845,9 @@ function buildSettings(actor, editable) {
   input.min = "1";
   input.step = "1";
   input.value = hasOverride ? override : "";
-  input.placeholder = "auto";
+  input.placeholder = game.i18n.localize(
+    "LINGERING_INJURIES_A5E.ThresholdAuto"
+  );
   input.title = game.i18n.localize("LINGERING_INJURIES_A5E.ThresholdOverrideHint");
   input.addEventListener("change", async () => {
     const value = parseInt(input.value, 10);
@@ -1064,7 +1888,7 @@ function buildExpand(actor, editable, injuries, suppressed) {
   const host = document.createElement("div");
   host.className = "li-expand";
 
-  const state = expandState.get(actor.id);
+  const state = expandState.get(actor.uuid);
   if (!state) return host;
 
   host.classList.add("li-expand--open");
@@ -1127,7 +1951,7 @@ function buildPanel(actor) {
   const grid = document.createElement("div");
   grid.className = "li-grid";
 
-  const state = expandState.get(actor.id);
+  const state = expandState.get(actor.uuid);
 
   for (const [type, label] of Object.entries(CONFIG.A5E.damageTypes)) {
     if (type === state) continue;
@@ -1143,7 +1967,7 @@ function buildPanel(actor) {
 }
 
 async function openInjuriesWindow(actor) {
-  const alreadyOpen = injuriesWindows.get(actor.id);
+  const alreadyOpen = injuriesWindows.get(actor.uuid);
   if (alreadyOpen?.rendered) {
     alreadyOpen.bringToFront();
     return;
@@ -1165,13 +1989,7 @@ async function openInjuriesWindow(actor) {
 
   dialog.setPosition({ width: 750, height: 290 });
 
-  injuriesWindows.set(actor.id, dialog);
-
-  const originalClose = dialog.close.bind(dialog);
-  dialog.close = (...args) => {
-    injuriesWindows.delete(actor.id);
-    return originalClose(...args);
-  };
+  injuriesWindows.set(actor.uuid, dialog);
 
   const container = dialog.element.querySelector(".li-window");
 
@@ -1185,7 +2003,12 @@ async function openInjuriesWindow(actor) {
     }
   };
 
-  new ResizeObserver(() => requestAnimationFrame(fit)).observe(dialog.element);
+  // Keep a reference so the observer can be disconnected on close.
+  const observer = new ResizeObserver(() => {
+    requestAnimationFrame(fit);
+  });
+
+  observer.observe(dialog.element);
   fit();
 
   const refresh = () => {
@@ -1196,6 +2019,25 @@ async function openInjuriesWindow(actor) {
 
     container.replaceChildren(buildPanel(actor));
   };
+
+  // Refresh this window when injury data changes on any client.
+  const actorUpdateHook = Hooks.on("updateActor", (updated, changes) => {
+    if (updated.uuid !== actor.uuid) return;
+    if (!changes.flags?.[MODULE_ID]) return;
+
+    refresh();
+  });
+
+  // Clean up this window's references when Foundry closes it.
+  dialog.addEventListener("close", () => {
+    Hooks.off("updateActor", actorUpdateHook);
+    observer.disconnect();
+    openWindows.delete(refresh);
+
+    if (injuriesWindows.get(actor.uuid) === dialog) {
+      injuriesWindows.delete(actor.uuid);
+    }
+  }, { once: true });
 
   openWindows.add(refresh);
   refresh();
@@ -1376,7 +2218,10 @@ const handlePresetDrop = async (actor, event) => {
   const preset = doc?.flags?.[MODULE_ID]?.injury;
   if (!preset) return;
 
-  await promptInjuryDialog(actor, null, null, preset);
+  await promptInjuryDialog(actor, null, preset.damageType, {
+    ...preset,
+    name: doc.name
+  });
 };
 
 function onRenderSheet(app, element) {

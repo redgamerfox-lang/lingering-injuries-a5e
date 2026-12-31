@@ -32,7 +32,7 @@
     "severity": 1,
     "damageType": "bludgeoning",
     "abilityPenalty": true,
-    "effect": "As long as a creature that is not a construct, ooze, plant or undead has this Injury, it suffers a penalty to Wisdom ability checks, Wisdom saving throws and Wisdom-based attack and damage rolls equal to half of this Injury’s Severity (maximum penalty of -5, minimum of -1). Additionally, whenever the creature takes damage while it has less than half its maximum number of hit points, it must succeed on a Constitution saving throw (DC = this Injury’s severity plus half the amount of damage it takes) or be stunned until the beginning of its next turn..",
+    "effect": "As long as a creature that is not a construct, ooze, plant or undead has this Injury, it suffers a penalty to Wisdom ability checks, Wisdom saving throws and Wisdom-based attack and damage rolls equal to half of this Injury’s Severity (maximum penalty of -5, minimum of -1). Additionally, whenever the creature takes damage while it has less than half its maximum number of hit points, it must succeed on a Constitution saving throw (DC = this Injury’s severity plus half the amount of damage it takes) or be stunned until the beginning of its next turn.",
     "changes": [
       { "key": "system.bonuses.ability", "mode": 2, "value": "-min(max(floor(@severity/2), 1), 5)" }
     ]
@@ -98,7 +98,7 @@
     "severity": 1,
     "damageType": "force",
     "abilityPenalty": true,
-    "effect": "As long as a creature that is not a construct or plant has this Injury, it suffers a penalty to Intelligence ability checks, Intelligence saving throws and Intelligence-based attack rolls equal to half of this Injury’s Severity (maximum penalty of -5, minimum of -1) and it has disadvantage on Constitution saving throws it makes to maintain concentration.",
+    "effect": "As long as a creature that is not a construct or plant has this Injury, it suffers a penalty to Intelligence ability checks, Intelligence saving throws and Intelligence-based attack and damage rolls equal to half of this Injury’s Severity (maximum penalty of -5, minimum of -1) and it has disadvantage on Constitution saving throws it makes to maintain concentration.",
     "changes": [
       { "key": "system.bonuses.ability", "mode": 2, "value": "-min(max(floor(@severity/2), 1), 5)" }
     ]
@@ -231,7 +231,7 @@
     "damageType": "bludgeoning",
     "effect": "The creature is stunned, but it can still move and speak. Additionally, its walking speed becomes 5 if it is not already lower and it can't benefit from any bonuses to its speed. If this Injury is not removed within 3 days of gaining it, the creature becomes paralyzed until it is removed.",
     "changes": [
-      { "key": "system.attributes.movement.walk.distance", "mode": 3, "value": "5" }
+      { "key": "system.attributes.movement.walk.distance", "mode": 4, "value": "5" }
     ],
     "statuses": ["stunned"]
   },

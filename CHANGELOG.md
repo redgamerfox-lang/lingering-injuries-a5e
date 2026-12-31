@@ -2,6 +2,10 @@
 
 Notable changes to Lingering Injuries A5e are documented here.
 
+## 0.2.1
+
+- Fixed an error that stopped older injuries matching a built-in preset from migrating.
+
 ## [0.2.0] — 2026-12-30
 
 ### Compatibility
